@@ -125,6 +125,31 @@ I still need to install:
 
   - [ ] Citrix (rebuild with `BUILD_CITRIX=1`)
 
+### Adding Users to Image-Provided Groups
+
+Bazzite may store system groups in `/usr/lib/group`; `usermod` needs their entry
+in `/etc/group`. Local `/etc` configuration persists across reboots and normal
+image updates. Following [Bazzite's group-management guidance](https://docs.bazzite.gg/Advanced/add-user-to-group/),
+run this as your desktop user, choosing `audio` for Scarlett or `plugdev` for OpenRazer:
+
+```bash
+(
+    group=audio # Change to plugdev for OpenRazer.
+    if ! grep -q "^${group}:" /etc/group; then
+        entry=$(grep "^${group}:" /usr/lib/group) || {
+            echo "Group not found: ${group}" >&2; exit 1
+        }
+        printf '%s\n' "$entry" | sudo tee -a /etc/group >/dev/null || exit 1
+    fi
+    sudo usermod -aG "$group" "$USER"
+)
+```
+
+This preserves the group's ID and existing members, skips duplicate entries,
+and adds membership without removing your other groups. Check with
+`id -nG "$USER"`, then reboot and confirm `id -nG` includes the group in your
+new session. No image rebuild is required.
+
 ### OpenRazer
 
 The published image uses the signed OpenRazer kernel modules bundled with
@@ -133,12 +158,8 @@ configured by the base image. The daemon transaction cannot replace the base
 image's OpenRazer packages and does not install DKMS. Both components update
 when the image is rebuilt and published.
 
-After rebasing, add the desktop user to the group used by the installed udev
-rule, then log out and back in or reboot:
-
-```bash
-sudo usermod -aG plugdev "$USER"
-```
+After rebasing, follow [the group-setup steps](#adding-users-to-image-provided-groups)
+with `group=plugdev`, then reboot.
 
 Install the optional Polychromatic frontend:
 
@@ -199,12 +220,8 @@ The Scarlett 4th Gen **16i16, 18i16, and 18i20 require Linux 6.14 or later**
 for FCP control support. The driver is part of the upstream kernel; this feature
 does not install a custom kernel or DKMS module.
 
-After deployment, add your desktop user to `audio` to access `fcp-tool` and the
-FCP socket, then log out and back in or reboot:
-
-```bash
-sudo usermod -aG audio "$USER"
-```
+After deployment, follow [the group-setup steps](#adding-users-to-image-provided-groups)
+with `group=audio` to access `fcp-tool` and the FCP socket, then reboot.
 
 Device connection starts a `fcp-server@<card-number>.service` instance
 automatically through the installed udev rule; do not manually enable the service.
