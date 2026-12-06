@@ -25,6 +25,87 @@ fetch() {
         --proto '=https' --proto-redir '=https' "$@"
 }
 
+verify_rpm() {
+    local rpm_file="$1" package="$2" asset_name="$3"
+    local verify_output verify_line element element_norm status bad_detail=""
+    local parsed=0 digest_bad=0 header_sha256_ok=0 payload_sha256_ok=0
+    local signature_seen=0 signature_bad=0
+    local -a element_words
+
+    # Internal header and payload digests must verify. Signatures are not
+    # required: unsigned upstream RPMs are accepted on digests plus the
+    # mandatory upstream checksum.
+    if ! rpmkeys --checksig --nosignature "${rpm_file}"; then
+        echo "Scarlett: ${package} asset ${asset_name} failed rpm digest verification" >&2
+        return 1
+    fi
+
+    # Classify verbose results by element name and status only; wording
+    # varies between rpm versions. NOTFOUND marks an absent element (e.g. no
+    # signature of that type), not a failed check, except that the required
+    # Header SHA256 digest and Payload SHA256 digest elements must be OK.
+    verify_output="$(rpmkeys --checksig --verbose "${rpm_file}" 2>&1 || true)"
+    while IFS= read -r verify_line; do
+        if [[ "${verify_line}" =~ ^[[:space:]]+(.+):[[:space:]]+(NOTTRUSTED|NOTFOUND|UNKNOWN|NOKEY|BAD|OK)([^A-Za-z]|$) ]]; then
+            parsed=$((parsed + 1))
+            element="${BASH_REMATCH[1]}"
+            status="${BASH_REMATCH[2]}"
+            read -r -a element_words <<< "${element}"
+            element_norm="${element_words[*],,}"
+            case "${element_norm}" in
+                *digest*)
+                    case "${status}" in
+                        BAD|NOKEY|NOTTRUSTED|UNKNOWN)
+                            digest_bad=1
+                            bad_detail="${element}: ${status}"
+                            ;;
+                    esac
+                    if [[ "${element_norm}" == "header sha256 digest" && "${status}" == "OK" ]]; then
+                        header_sha256_ok=1
+                    fi
+                    if [[ "${element_norm}" == "payload sha256 digest" && "${status}" == "OK" ]]; then
+                        payload_sha256_ok=1
+                    fi
+                    ;;
+                *signature*)
+                    if [[ "${status}" != "NOTFOUND" ]]; then
+                        signature_seen=1
+                        if [[ "${status}" != "OK" ]]; then
+                            signature_bad=1
+                            bad_detail="${element}: ${status}"
+                        fi
+                    fi
+                    ;;
+            esac
+        elif [[ "${verify_line}" =~ ^[[:space:]]+.*:[[:space:]]+[^[:space:]] ]]; then
+            echo "Scarlett: ${package} asset ${asset_name} has unexpected rpm verification output (${verify_line})" >&2
+            return 1
+        fi
+    done <<< "${verify_output}"
+
+    if [[ "${parsed}" -eq 0 ]]; then
+        echo "Scarlett: could not parse rpm verification output for ${package} asset ${asset_name}" >&2
+        return 1
+    fi
+    if [[ "${digest_bad}" -eq 1 ]]; then
+        echo "Scarlett: ${package} asset ${asset_name} failed rpm digest verification (${bad_detail})" >&2
+        return 1
+    fi
+    if [[ "${header_sha256_ok}" -ne 1 || "${payload_sha256_ok}" -ne 1 ]]; then
+        echo "Scarlett: ${package} asset ${asset_name} failed rpm digest verification (Header SHA256 digest and Payload SHA256 digest must be OK)" >&2
+        return 1
+    fi
+    if [[ "${signature_bad}" -eq 1 ]]; then
+        echo "Scarlett: ${package} asset ${asset_name} signature not OK (${bad_detail})" >&2
+        return 1
+    fi
+    if [[ "${signature_seen}" -eq 1 ]]; then
+        echo "Scarlett: ${asset_name} signature verified OK"
+    else
+        echo "Scarlett: ${asset_name} is unsigned; accepted on digest verification"
+    fi
+}
+
 download_rpm() {
     local package="$1" allow_prerelease="$2"
     local page=1 page_file release_file asset_file asset_name url digest checksum_file
@@ -103,11 +184,10 @@ download_rpm() {
         [[ "${digest}" =~ ^sha256:[A-Fa-f0-9]{64}$ ]]
         printf '%s  %s\n' "${digest#sha256:}" "${rpm_file}" | sha256sum --check --strict
     else
-        echo "No release SHA-256 checksum available for ${asset_name}; checking RPM integrity only."
+        echo "Scarlett: no upstream SHA-256 checksum for ${package} asset ${asset_name}" >&2
+        return 1
     fi
-    # Also checks signatures when present, using the image's trusted RPM keys.
-    # Unsigned upstream RPMs still get their internal digests checked.
-    rpm --checksig "${rpm_file}"
+    verify_rpm "${rpm_file}" "${package}" "${asset_name}"
 
     rpm_name="$(rpm -qp --queryformat '%{NAME}' "${rpm_file}")"
     rpm_arch="$(rpm -qp --queryformat '%{ARCH}' "${rpm_file}")"
