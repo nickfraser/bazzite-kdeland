@@ -312,6 +312,7 @@ download_rpm alsa-scarlett-gui false
 
 # One guarded transaction resolves dependencies without replacing Bazzite's
 # kernel/graphics stack. Do not start services or flash firmware in the build.
-dnf5_guarded install -y "${RPMS[@]}"
+# Package trust comes from verify_rpm, so dnf's local signature check is off.
+dnf5_guarded install -y --setopt=localpkg_gpgcheck=0 "${RPMS[@]}"
 rpm -q --queryformat 'Scarlett installed package: %{NAME} %{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' \
     fcp-support scarlett4-firmware alsa-scarlett-gui
