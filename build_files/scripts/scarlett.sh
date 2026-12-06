@@ -106,10 +106,87 @@ verify_rpm() {
     fi
 }
 
+verify_firmware_rpm() {
+    local rpm_file="$1" asset_name="$2"
+    local rpm_paths rpm_reqs rpm_scripts rpm_triggers rpm_filetriggers
+    local rpm_path rpm_req firmware_seen=0
+
+    # Fallback packages must contain only firmware blobs and their license.
+    if ! rpm_paths="$(rpm -qpl "${rpm_file}" 2>/dev/null)"; then
+        echo "Scarlett: firmware fallback ${asset_name} failed rpm file listing" >&2
+        return 1
+    fi
+    if ! rpm_scripts="$(rpm -qp --scripts "${rpm_file}" 2>/dev/null)"; then
+        echo "Scarlett: firmware fallback ${asset_name} failed rpm scriptlets query" >&2
+        return 1
+    fi
+    if ! rpm_triggers="$(rpm -qp --triggers "${rpm_file}" 2>/dev/null)"; then
+        echo "Scarlett: firmware fallback ${asset_name} failed rpm triggers query" >&2
+        return 1
+    fi
+    if ! rpm_filetriggers="$(rpm -qp --filetriggers "${rpm_file}" 2>/dev/null)"; then
+        echo "Scarlett: firmware fallback ${asset_name} failed rpm file triggers query" >&2
+        return 1
+    fi
+    if ! rpm_reqs="$(rpm -qp --requires "${rpm_file}" 2>/dev/null)"; then
+        echo "Scarlett: firmware fallback ${asset_name} failed rpm requirements query" >&2
+        return 1
+    fi
+
+    if [[ -n "${rpm_scripts//[[:space:]]/}" ]]; then
+        echo "Scarlett: firmware fallback ${asset_name} has install scriptlets" >&2
+        return 1
+    fi
+    if [[ -n "${rpm_triggers//[[:space:]]/}" ]]; then
+        echo "Scarlett: firmware fallback ${asset_name} has triggers" >&2
+        return 1
+    fi
+    if [[ -n "${rpm_filetriggers//[[:space:]]/}" ]]; then
+        echo "Scarlett: firmware fallback ${asset_name} has file triggers" >&2
+        return 1
+    fi
+
+    if [[ -z "${rpm_paths//[[:space:]]/}" ]]; then
+        echo "Scarlett: firmware fallback ${asset_name} ships no files" >&2
+        return 1
+    fi
+    while IFS= read -r rpm_path; do
+        case "${rpm_path}" in
+            /usr/lib/firmware/scarlett4|/usr/lib/firmware/scarlett4/*) ;;
+            /usr/share/licenses/scarlett4-firmware|/usr/share/licenses/scarlett4-firmware/*) ;;
+            *)
+                echo "Scarlett: firmware fallback ${asset_name} ships ${rpm_path}" >&2
+                return 1
+                ;;
+        esac
+        case "${rpm_path}" in
+            /usr/lib/firmware/scarlett4/?*)
+                firmware_seen=1
+                ;;
+        esac
+    done <<< "${rpm_paths}"
+    if [[ "${firmware_seen}" -ne 1 ]]; then
+        echo "Scarlett: firmware fallback ${asset_name} ships no files under /usr/lib/firmware/scarlett4/" >&2
+        return 1
+    fi
+
+    if [[ -z "${rpm_reqs//[[:space:]]/}" ]]; then
+        echo "Scarlett: firmware fallback ${asset_name} has no requirements" >&2
+        return 1
+    fi
+    while IFS= read -r rpm_req; do
+        if [[ -n "${rpm_req}" && "${rpm_req}" != "rpmlib("* ]]; then
+            echo "Scarlett: firmware fallback ${asset_name} requires ${rpm_req}" >&2
+            return 1
+        fi
+    done <<< "${rpm_reqs}"
+}
+
 download_rpm() {
     local package="$1" allow_prerelease="$2"
     local page=1 page_file release_file asset_file asset_name url digest checksum_file
     local rpm_file rpm_name rpm_arch rpm_release
+    local candidates_file rpm_fallback=0 fallback_fedora
 
     # Read all pages: a stable release may be behind many newer prereleases.
     while :; do
@@ -137,16 +214,31 @@ download_rpm() {
 
     jq -r '"Scarlett release: \(.html_url) (prerelease=\(.prerelease))"' "${release_file}"
     asset_file="${DOWNLOAD_DIR}/${package}-asset.json"
+    candidates_file="${DOWNLOAD_DIR}/${package}-candidates.json"
     # Require one binary RPM for this architecture (or noarch), built for this
     # Fedora release or without a Fedora suffix. Never search older releases.
     jq -e --arg package "${package}" --arg arch "${ARCH}" --arg fedora "${FEDORA}" '
         [.assets[] | select(.state == "uploaded") |
             select(.name | test("^" + $package + "-[0-9][A-Za-z0-9._+~%-]*\\.(" + $arch + "|noarch)\\.rpm$")) |
             select((.name | test("\\.fc[0-9]+\\." ) | not) or
-                (.name | contains(".fc" + $fedora + ".")))] |
-        if length == 1 then .[0]
+                (.name | contains(".fc" + $fedora + ".")))]
+    ' "${release_file}" > "${candidates_file}"
+    # scarlett4-firmware ships release-independent firmware data: only when
+    # nothing matches above may a noarch RPM built for another Fedora release
+    # be used, and only after verify_firmware_rpm accepts its payload.
+    if [[ "${package}" == "scarlett4-firmware" ]] &&
+        [[ "$(jq 'length' "${candidates_file}")" -eq 0 ]]; then
+        rpm_fallback=1
+        jq -e --arg package "${package}" --arg fedora "${FEDORA}" '
+            [.assets[] | select(.state == "uploaded") |
+                select(.name | test("^" + $package + "-[0-9][A-Za-z0-9._+~%-]*\\.noarch\\.rpm$")) |
+                select(.name | test("\\.fc[0-9]+\\.")) |
+                select((.name | contains(".fc" + $fedora + ".")) | not)]
+        ' "${release_file}" > "${candidates_file}"
+    fi
+    jq -e 'if length == 1 then .[0]
         else error("Expected exactly one compatible RPM in selected release") end
-    ' "${release_file}" > "${asset_file}"
+    ' "${candidates_file}" > "${asset_file}"
 
     asset_name="$(jq -er '.name' "${asset_file}")"
     url="$(jq -er '.browser_download_url' "${asset_file}")"
@@ -194,8 +286,18 @@ download_rpm() {
     rpm_release="$(rpm -qp --queryformat '%{RELEASE}' "${rpm_file}")"
     [[ "${rpm_name}" == "${package}" ]]
     [[ "${rpm_arch}" == "${ARCH}" || "${rpm_arch}" == "noarch" ]]
-    if [[ "${rpm_release}" =~ \.fc([0-9]+)($|\.) ]]; then
+    # A firmware fallback is allowed to carry another release's .fcNN suffix.
+    if [[ "${rpm_fallback}" != "1" || "${package}" != "scarlett4-firmware" ]] &&
+        [[ "${rpm_release}" =~ \.fc([0-9]+)($|\.) ]]; then
         [[ "${BASH_REMATCH[1]}" == "${FEDORA}" ]]
+    fi
+    if [[ "${rpm_fallback}" == "1" ]]; then
+        fallback_fedora="unknown"
+        if [[ "${rpm_release}" =~ \.fc([0-9]+)($|\.) ]]; then
+            fallback_fedora="${BASH_REMATCH[1]}"
+        fi
+        echo "Scarlett firmware fallback: ${asset_name} built for Fedora ${fallback_fedora}"
+        verify_firmware_rpm "${rpm_file}" "${asset_name}"
     fi
     rpm -qp --queryformat 'Scarlett selected package: %{NAME} %{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' "${rpm_file}"
     RPMS+=("${rpm_file}")
