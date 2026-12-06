@@ -286,9 +286,11 @@ download_rpm() {
     rpm_release="$(rpm -qp --queryformat '%{RELEASE}' "${rpm_file}")"
     [[ "${rpm_name}" == "${package}" ]]
     [[ "${rpm_arch}" == "${ARCH}" || "${rpm_arch}" == "noarch" ]]
-    # A firmware fallback is allowed to carry another release's .fcNN suffix.
-    if [[ "${rpm_fallback}" != "1" || "${package}" != "scarlett4-firmware" ]] &&
-        [[ "${rpm_release}" =~ \.fc([0-9]+)($|\.) ]]; then
+    # Upstream ships some RPMs under distro-neutral names even when built for
+    # another Fedora release, so only enforce the header .fcNN when the asset
+    # name declares one. The firmware fallback is exempt either way.
+    if [[ "${rpm_fallback}" != "1" && "${asset_name}" =~ \.fc[0-9]+\. ]]; then
+        [[ "${rpm_release}" =~ \.fc([0-9]+)($|\.) ]]
         [[ "${BASH_REMATCH[1]}" == "${FEDORA}" ]]
     fi
     if [[ "${rpm_fallback}" == "1" ]]; then
