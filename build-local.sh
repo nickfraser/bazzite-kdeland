@@ -6,7 +6,7 @@ TIMESTAMP=`date +%Y%m%d%H%M`
 IMAGE_TAG_PREFIX=$USER/bazzite-kdeland-local
 
 # BUILD ARGUMENTS:
-BUILD_FROM_IMAGE=ghcr.io/ublue-os/bazzite-nvidia-open:stable-44
+BUILD_FROM_IMAGE=ghcr.io/ublue-os/bazzite-nvidia-open:stable-45
 BUILD_UPDATE=0
 BUILD_HYPRLAND=1
 BUILD_LAPTOP=1

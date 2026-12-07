@@ -33,7 +33,7 @@ ujust update
 
 In order to control what packages are installed you can modify the following variables. The defaults below match the published workflow and `build-local.sh`.
 
- - `BUILD_FROM_IMAGE=<base_image>` the base image, default: `ghcr.io/ublue-os/bazzite-nvidia-open:stable-44`
+ - `BUILD_FROM_IMAGE=<base_image>` the base image, default: `ghcr.io/ublue-os/bazzite-nvidia-open:stable-45`
  - `BUILD_UPDATE=<0|1>` update Fedora packages in the base image before installing anything else while keeping Bazzite's kernel and graphics stack on the base-image versions, default=0
  - `BUILD_HYPRLAND=<0|1>` add [hyprland](https://hypr.land/) and some other utils to get my preferred configuration running, default=1
  - `BUILD_LAPTOP=<0|1>` add various features which only makes sense on laptops, default=1
@@ -51,7 +51,7 @@ In order to control what packages are installed you can modify the following var
 In order to debug various issues, `build-local.sh` is setup to build the image
 with the published profile: updates and Citrix are disabled; Hyprland, laptop,
 OpenRazer, Docker, Wine, KVM, and Scarlett options are enabled. It defaults to
-`ghcr.io/ublue-os/bazzite-nvidia-open:stable-44` as the base image.
+`ghcr.io/ublue-os/bazzite-nvidia-open:stable-45` as the base image.
 
 Edit the assignments in `build-local.sh` to change the local profile; for example,
 set `BUILD_SCARLETT=0` to opt out. These assignments override environment variables.
@@ -113,7 +113,7 @@ configuration and troubleshooting, see Flameshot's
 
 ## build.yml
 
-The [build.yml](./.github/workflows/build.yml) is configured to build the image with the [defaults specified](#environment-variables), including the `ghcr.io/ublue-os/bazzite-nvidia-open:stable-44` base image, and publishes it to the Github Container Registry (GHCR).
+The [build.yml](./.github/workflows/build.yml) is configured to build the image with the [defaults specified](#environment-variables), including the `ghcr.io/ublue-os/bazzite-nvidia-open:stable-45` base image, and publishes it to the Github Container Registry (GHCR).
 
 Published-image builds always pull the base image and disable container layer
 caching so package installation and upstream release discovery run again. Local
