@@ -39,8 +39,8 @@ In order to control what packages are installed you can modify the following var
  - `BUILD_LAPTOP=<0|1>` add various features which only makes sense on laptops, default=1
  - `BUILD_LAPTOP_CLAMSHELL=<0|1>` do not suspend when laptop lid is closed in the Plasma Login Manager. Only has an effect if `BUILD_LAPTOP=1`, default=1
  - `BUILD_LAPTOP_OPENRAZER=<0|1>` validate the signed OpenRazer kernel modules supplied by Bazzite and add the userspace daemon. The build fails unless the modules match the base image's exact kernel release, default=1
- - `BUILD_CITRIX=<0|1>` install Citrix Workspace, default=0
- - `BUILD_CITRIX_DEPS_ONLY=<0|1>` install dependencies without installing Citrix Workspace itself. Only has an effect if `BUILD_CITRIX=1`, default=0
+ - `BUILD_CITRIX=<0|1>` install Citrix Workspace. It is installed from Citrix's upstream tarball rather than the RHEL RPM, which requires `webkit2gtk3`, a package Fedora no longer provides; the tarball instead needs `webkit2gtk4.1`, default=0
+ - `BUILD_CITRIX_DEPS_ONLY=<0|1>` install dependencies without installing Citrix Workspace itself. These are the upstream tarball's runtime dependencies. Only has an effect if `BUILD_CITRIX=1`, default=0
  - `BUILD_DOCKER=<0|1>` install Docker, default=1
  - `BUILD_WINE=<0|1>` install Wine, default=1
  - `BUILD_KVM=<0|1>` install KVM, default=1
@@ -123,7 +123,7 @@ test builds retain their normal caching behaviour.
 
 I still need to install:
 
-  - [ ] Citrix (rebuild with `BUILD_CITRIX=1`)
+  - [ ] Citrix (rebuild with `BUILD_CITRIX=1`; this installs the upstream tarball)
 
 ### Adding Users to Image-Provided Groups
 
